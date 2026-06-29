@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DERS Library Converter · 3860 → 3870</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Spline+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="./lib/xlsx.full.min.js"></script>
+<script src="./lib/exceljs.min.js"></script>
+<style>
+  :root{
+    --paper:#f3f1ec; --paper-2:#e9e5db; --ink:#1b1a18; --ink-soft:#595449; --line:#cbc4b5; --line-soft:#ddd7c9;
+    --accent:#0f5a52; --accent-2:#9a3b1b; --warn:#9a6b1b; --bad:#9a2b1b;
+    --serif:"Fraunces",Georgia,"Times New Roman",serif; --sans:"Spline Sans","Segoe UI","Helvetica Neue",Arial,sans-serif;
+    --mono:ui-monospace,"SF Mono","Cascadia Mono","Consolas","Liberation Mono","Courier New",monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:var(--sans);color:var(--ink);min-height:100vh;padding:46px 24px 80px;-webkit-font-smoothing:antialiased;
+    background:radial-gradient(120% 80% at 50% -10%, #fbf9f4 0%, var(--paper) 45%, var(--paper-2) 100%);}
+  .wrap{max-width:900px;margin:0 auto}
+  header{border-bottom:1.5px solid var(--ink);padding-bottom:18px;display:flex;justify-content:space-between;align-items:flex-end;gap:20px;
+    opacity:0;animation:rise .7s .05s cubic-bezier(.2,.7,.2,1) forwards;}
+  .title .eyebrow{font-family:var(--mono);font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--accent);margin-bottom:8px}
+  .title h1{font-family:var(--serif);font-weight:400;font-size:clamp(30px,5.5vw,46px);line-height:.96;letter-spacing:-.02em}
+  .title h1 em{font-style:italic;color:var(--accent-2)}
+  .title p{margin-top:9px;color:var(--ink-soft);font-size:14px;max-width:52ch;line-height:1.5}
+  .stamp{font-family:var(--mono);font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-soft);text-align:right;white-space:nowrap}
+  .stamp b{display:block;color:var(--ink)}
+
+  .rig{display:grid;grid-template-columns:1fr auto 1fr;gap:16px;align-items:stretch;margin-top:36px}
+  @media(max-width:680px){.rig{grid-template-columns:1fr}.arrow{transform:rotate(90deg);justify-self:center;margin:-4px 0}}
+  .slot{position:relative;border:1.5px solid var(--line);background:rgba(255,255,255,.55);border-radius:3px;padding:22px 20px;min-height:176px;
+    display:flex;flex-direction:column;cursor:pointer;transition:border-color .25s,background .25s,box-shadow .25s;
+    opacity:0;animation:rise .7s cubic-bezier(.2,.7,.2,1) forwards;}
+  .slot:nth-of-type(1){animation-delay:.14s}.slot.dest{animation-delay:.26s}
+  .slot:hover{border-color:var(--ink-soft);background:rgba(255,255,255,.8)}
+  .slot.drag{border-color:var(--accent-2);background:#fff;box-shadow:0 10px 30px -18px rgba(0,0,0,.4)}
+  .slot.filled{border-color:var(--accent);background:#fff}
+  .slot .k{font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-soft);display:flex;align-items:center;gap:8px}
+  .slot .k .dot{width:7px;height:7px;border-radius:50%;background:var(--line);transition:background .25s}
+  .slot.filled .k .dot{background:var(--accent)}
+  .slot h2{font-family:var(--serif);font-weight:500;font-size:21px;margin:9px 0 3px}
+  .slot .hint{font-size:12.5px;color:var(--ink-soft);line-height:1.45}
+  .slot .file{margin-top:auto;font-family:var(--mono);font-size:12px;color:var(--ink);display:flex;align-items:center;gap:8px;word-break:break-all}
+  .slot .ph{margin-top:auto;font-family:var(--mono);font-size:12px;color:var(--line)}
+  .slot input[type=file]{display:none}
+  .arrow{display:flex;align-items:center;justify-content:center;color:var(--ink-soft);opacity:0;animation:rise .7s .2s cubic-bezier(.2,.7,.2,1) forwards}
+  .arrow svg{width:38px;height:38px}
+
+  .opts{margin-top:26px;display:flex;gap:20px;flex-wrap:wrap;align-items:flex-end;
+    opacity:0;animation:rise .7s .32s cubic-bezier(.2,.7,.2,1) forwards}
+  .field label{display:block;font-family:var(--mono);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-soft);margin-bottom:6px}
+  .field input,.field select{font-family:var(--sans);font-size:14px;color:var(--ink);background:#fff;border:1.5px solid var(--line);
+    border-radius:3px;padding:10px 12px;outline:none;transition:border-color .2s}
+  .field input:focus,.field select:focus{border-color:var(--accent)}
+
+  .map{margin-top:26px;border:1px solid var(--line-soft);border-radius:3px;background:rgba(255,255,255,.4);overflow:hidden;
+    opacity:0;animation:rise .7s .38s cubic-bezier(.2,.7,.2,1) forwards}
+  .map summary{list-style:none;cursor:pointer;padding:13px 18px;display:flex;align-items:center;gap:12px;
+    font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-soft);user-select:none}
+  .map summary::-webkit-details-marker{display:none}
+  .map summary .chev{margin-left:auto;transition:transform .25s}
+  .map[open] summary .chev{transform:rotate(180deg)}
+  .map .rows{border-top:1px solid var(--line-soft);padding:6px 0;max-height:320px;overflow:auto}
+  .mrow{display:grid;grid-template-columns:1fr auto 1fr;gap:14px;align-items:center;padding:8px 18px;font-family:var(--mono);font-size:12.5px}
+  .mrow:nth-child(even){background:rgba(0,0,0,.018)}
+  .mrow .from{color:var(--accent-2)}.mrow .to{color:var(--accent);text-align:right}.mrow .mid{color:var(--line)}
+  .mrow.head{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-soft)}
+
+  .act{margin-top:26px;display:flex;align-items:center;gap:18px;flex-wrap:wrap;opacity:0;animation:rise .7s .44s cubic-bezier(.2,.7,.2,1) forwards}
+  button.go{font-family:var(--sans);font-weight:600;font-size:15px;color:var(--paper);background:var(--ink);border:1.5px solid var(--ink);
+    padding:14px 30px;border-radius:3px;cursor:pointer;transition:transform .15s,background .2s,opacity .2s}
+  button.go:hover:not(:disabled){background:var(--accent-2);border-color:var(--accent-2);transform:translateY(-1px)}
+  button.go:disabled{opacity:.32;cursor:not-allowed}
+  .act .note{font-size:13px;color:var(--ink-soft)}
+
+  .result{margin-top:24px;display:none}.result.show{display:block;animation:rise .5s cubic-bezier(.2,.7,.2,1)}
+  .card{border:1.5px solid var(--accent);border-radius:3px;background:#fff;overflow:hidden}.card.err{border-color:var(--bad)}
+  .card .top{padding:18px 22px;display:flex;align-items:center;gap:14px;border-bottom:1px solid var(--line-soft)}
+  .card .top .big{font-family:var(--serif);font-size:30px;font-weight:500;line-height:1}
+  .card .top .lab{font-size:13px;color:var(--ink-soft)}.card .top .ok{margin-left:auto}
+  .dl{font-family:var(--sans);font-weight:600;font-size:14px;color:#fff;background:var(--accent);border:none;padding:12px 22px;border-radius:3px;
+    cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:9px;transition:filter .2s,transform .15s}
+  .dl:hover{filter:brightness(1.08);transform:translateY(-1px)}
+  .card .body{padding:6px 22px 18px}
+  .msg{font-size:13.5px;color:var(--ink-soft);padding:9px 0;line-height:1.5;border-top:1px solid var(--line-soft)}.msg:first-child{border-top:none}
+  .msg.warn{color:var(--warn)}.msg.bad{color:var(--bad)}
+  .msg .tag{font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;border:1px solid currentColor;border-radius:99px;padding:1px 8px;margin-right:9px;opacity:.85}
+
+  .safety{margin-top:22px;border:1px solid var(--warn);border-left-width:4px;border-radius:3px;background:#fdf8ee;padding:14px 18px;
+    font-size:13px;color:#6b4d12;line-height:1.55;opacity:0;animation:rise .7s .5s cubic-bezier(.2,.7,.2,1) forwards}
+  .safety b{color:#5a3f0d}
+  footer{margin-top:40px;border-top:1px solid var(--line-soft);padding-top:16px;font-size:12px;color:var(--ink-soft);line-height:1.6}
+  footer code{font-family:var(--mono);background:var(--paper-2);padding:1px 6px;border-radius:3px;border:1px solid var(--line-soft)}
+  @keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}
+  .spin{animation:sp 1s linear infinite;display:inline-block}@keyframes sp{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="title">
+      <div class="eyebrow">MRidium DERS Library</div>
+      <h1>3860 → <em>3870</em> Converter</h1>
+      <p>Moves a drug library from the old 3860 template ("DERS Print") into a blank 3870 template — works with the 1, 2, or 3 Care Area versions — keeping the template's own colors and formatting. Runs entirely in your browser; your files never leave this computer.</p>
+    </div>
+    <div class="stamp"><b>NO INSTALL</b>opens in any browser<br>files stay on this device</div>
+  </header>
+
+  <div class="rig">
+    <label class="slot src" id="slotSrc">
+      <div class="k"><span class="dot"></span>Step 1 · Old (3860)</div>
+      <h2>Source library</h2>
+      <div class="hint">The old 3860 file. The tool reads its <em>DERS Print</em> sheet.</div>
+      <div class="ph" id="phSrc">drag here, or click to choose</div>
+      <input type="file" id="inSrc" accept=".xlsx,.xls,.xlsm">
+    </label>
+    <div class="arrow" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 24h32M28 14l12 10-12 10" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+    <label class="slot dest" id="slotDest">
+      <div class="k"><span class="dot"></span>Step 2 · New (3870)</div>
+      <h2>Blank 3870 template</h2>
+      <div class="hint">Any blank 3870 template — 1, 2, or 3 Care Areas. Its formatting is preserved.</div>
+      <div class="ph" id="phDest">drag here, or click to choose</div>
+      <input type="file" id="inDest" accept=".xlsx,.xls,.xlsm">
+    </label>
+  </div>
+
+  <div class="opts">
+    <div class="field"><label for="caName">Care Area name</label><input type="text" id="caName" value="MRI" autocomplete="off" style="min-width:150px"></div>
+    <div class="field"><label for="caSheet">Write into sheet</label><select id="caSheet" style="min-width:160px"><option>Care Area 1</option></select></div>
+    <div class="field"><label for="kvoMode">KVO Mode</label><input type="text" id="kvoMode" value="Rate" autocomplete="off" style="min-width:120px"></div>
+    <div class="field"><label for="kvoRate">KVO Rate (mL/hr)</label><input type="text" id="kvoRate" value="1" autocomplete="off" style="min-width:120px"></div>
+    <div class="field" style="align-self:center"><label for="dosingName" style="text-transform:none;letter-spacing:0;font-size:13px;color:var(--ink);display:flex;align-items:center;gap:8px;cursor:pointer;margin-bottom:0"><input type="checkbox" id="dosingName" checked style="width:16px;height:16px;accent-color:var(--accent)"> Auto-fill Dosing Name (e.g. 900mg/500mL)</label></div>
+  </div>
+
+  <details class="map" id="mapPanel">
+    <summary><span>What this tool copies (3860 → 3870)</span><svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6" stroke-linecap="round"/></svg></summary>
+    <div class="rows" id="mapRows"></div>
+  </details>
+
+  <div class="act">
+    <button class="go" id="goBtn" disabled>Convert library</button>
+    <span class="note" id="actNote">Choose both files to begin.</span>
+  </div>
+
+  <div class="result" id="result"></div>
+
+  <div class="safety">
+    <b>Before loading onto any pump:</b> this tool copies dose-limit values exactly, converts bolus times from minutes to hh:mm:ss, and sets the Care Area and KVO fields you choose above. It does <b>not</b> alter or validate any clinical values. Because these settings govern medication dosing, have your pharmacy/biomed team verify the output against the source before deployment.
+  </div>
+
+  <footer>
+    Works with the 1-, 2-, and 3-Care-Area templates — pick the starting Care Area under "Write into sheet." If a library has more than 50 drugs, the extras automatically continue into the next Care Area sheet(s), each labeled with the same Care Area name (a 2-area template holds 100 drugs, a 3-area template holds 150). The template's colors, fonts, merged headers, and time formatting are preserved. Left blank for clinical entry: Dosing Name, Loading Dose, and Primary-dose Time Limits. Source sheet expected: <code>DERS Print</code>. Row 4 (the "Rate Mode" row) on each filled sheet also receives the Care Area and KVO values.
+  </footer>
+</div>
+
+<script>
+/* ===== Fixed 3860 → 3870 field mapping (column numbers are 1-based) ===== */
+const NMAP = {3:1, 5:9,6:8, 7:11,8:10, 9:5,10:4,11:2,12:7,13:3,14:6, 20:19,21:18,22:16,23:21,24:17,25:20, 42:12,43:15,44:13,45:14};
+const TMAP = {26:24, 27:22, 28:26, 29:23, 30:25};            // bolus time: minutes -> hh:mm:ss
+const CARE_COL=2, KVO_MODE_COL=46, KVO_RATE_COL=47, DILUENT_UNIT_COL=7, START_ROW=5, SRC_SHEET="DERS Print", SRC_HEADER_ROW=3;
+
+const MAP_DISPLAY=[
+  ["Richmond field (3860)","McGuire field (3870)"],
+  ["Drug name","Drug Name"],
+  ["CONC Value / Units","Conc Amount / Unit"],
+  ["Diluent Volume / Units","Diluent Amount / Unit"],
+  ["Primary: Default / Units","Initial Dose / Dose Unit"],
+  ["Primary: Max/Min Hard","Upper/Lower Hard"],
+  ["Primary: High/Lower Soft","Upper/Lower Soft"],
+  ["Bolus: Default / Units","Initial Dose / Dose Unit"],
+  ["Bolus: Max/Min Hard","Upper/Lower Hard"],
+  ["Bolus: High/Lower Soft","Upper/Lower Soft"],
+  ["BolusTime (minutes)","Bolus Initial Time (hh:mm:ss)"],
+  ["Weight: Max/Min Hard","Upper/Lower Hard"],
+  ["Weight: High/Lower Soft","Upper/Lower Soft"],
+  ["(set above)","Care Area · KVO Mode · KVO Rate"],
+];
+
+const $=id=>document.getElementById(id);
+const els={inSrc:$('inSrc'),inDest:$('inDest'),slotSrc:$('slotSrc'),slotDest:$('slotDest'),phSrc:$('phSrc'),phDest:$('phDest'),
+  go:$('goBtn'),note:$('actNote'),result:$('result'),mapRows:$('mapRows'),caName:$('caName'),caSheet:$('caSheet'),kvoMode:$('kvoMode'),kvoRate:$('kvoRate'),dosingName:$('dosingName')};
+const FILEICON='<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#0f5a52" stroke-width="1.7"><path d="M14 3v5h5M7 3h8l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z" stroke-linejoin="round"/></svg>';
+let srcFile=null,destFile=null,destBuf=null,lastBlob=null,lastName="";
+
+els.mapRows.innerHTML=MAP_DISPLAY.map((p,i)=>`<div class="mrow${i===0?' head':''}"><span class="from">${esc(p[0])}</span><span class="mid">${i===0?'':'→'}</span><span class="to">${esc(p[1])}</span></div>`).join('');
+function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+
+function wire(slot,input,which){
+  input.addEventListener('change',e=>{if(e.target.files[0])setFile(which,e.target.files[0]);});
+  ['dragenter','dragover'].forEach(ev=>slot.addEventListener(ev,e=>{e.preventDefault();slot.classList.add('drag');}));
+  ['dragleave','drop'].forEach(ev=>slot.addEventListener(ev,e=>{e.preventDefault();slot.classList.remove('drag');}));
+  slot.addEventListener('drop',e=>{const f=e.dataTransfer.files[0];if(f)setFile(which,f);});
+}
+wire(els.slotSrc,els.inSrc,'src'); wire(els.slotDest,els.inDest,'dest');
+
+function readAB(file){return new Promise((res,rej)=>{const r=new FileReader();
+  r.onload=()=>res(r.result); r.onerror=()=>rej(new Error('Could not read '+file.name)); r.readAsArrayBuffer(file);});}
+
+async function setFile(which,file){
+  if(which==='src'){srcFile=file;mark(els.slotSrc,els.phSrc,file);}
+  else{destFile=file;mark(els.slotDest,els.phDest,file);
+    try{ destBuf=await readAB(file);
+      const probe=new ExcelJS.Workbook(); await probe.xlsx.load(destBuf.slice(0));
+      const names=probe.worksheets.map(w=>w.name);
+      let di=names.findIndex(n=>/care area 1/i.test(n)); if(di<0)di=names.findIndex(n=>/care area/i.test(n)); if(di<0)di=0;
+      els.caSheet.innerHTML=names.map((n,i)=>`<option${i===di?' selected':''}>${esc(n)}</option>`).join('');
+    }catch(e){ destBuf=null; }
+  }
+  refresh();
+}
+function mark(slot,ph,file){slot.classList.add('filled');ph.outerHTML=`<div class="file">${FILEICON}<span>${esc(file.name)}</span></div>`;}
+function refresh(){const ready=srcFile&&destFile;els.go.disabled=!ready;
+  els.note.textContent=ready?'Ready to convert.':(!srcFile&&!destFile?'Choose both files to begin.':(!srcFile?'Still need the old 3860 file.':'Still need the new 3870 template.'));}
+
+/* --- source helpers (SheetJS, value-only read of the large old file) --- */
+const A=(r,c)=>XLSX.utils.encode_cell({r:r-1,c:c-1});
+function gv(ws,r,c){const cell=ws[A(r,c)];return cell?cell.v:undefined;}
+function clean(v){if(v===undefined||v===null)return null;if(typeof v==='string'&&v.trim()==='')return null;return v;}
+function num(v){if(typeof v!=='string')return v;const s=v.trim();if(s==='')return v;return isFinite(Number(s))?Number(s):v;}
+
+async function convert(){
+  els.go.disabled=true;els.go.innerHTML='<span class="spin">↻</span>&nbsp; Converting…';
+  const messages=[];
+  try{
+    // read OLD file with SheetJS (handles the large workbook well; we only need values)
+    const srcWB=XLSX.read(new Uint8Array(await readAB(srcFile)),{type:'array',cellNF:true});
+    const srcName=(srcWB.SheetNames.find(n=>['ders print','ders print sheet'].includes(String(n).trim().toLowerCase()))||srcWB.SheetNames[0]);
+    if(!/^ders print( sheet)?$/i.test(String(srcName).trim())) messages.push({t:'warn',tag:'note',m:`No "DERS Print" sheet found; read "${srcName}" instead — check the result.`});
+    const src=srcWB.Sheets[srcName];
+    const srange=XLSX.utils.decode_range(src['!ref']);
+    // Find the first drug row: first non-empty column-A cell that isn't a section title.
+    // Handles templates where data starts at row 4 (Richmond/Lee) or row 5 (BCH, header shifted down).
+    const HEADER_WORDS=new Set(['medications','drug','drug name','']);
+    let dataStart=SRC_HEADER_ROW+1;
+    for(let r=2;r<=srange.e.r+1;r++){ const v=gv(src,r,1); if(v==null)continue;
+      const s=String(v).trim().toLowerCase(); if(s===''||HEADER_WORDS.has(s))continue; dataStart=r; break; }
+    const drugRows=[];
+    for(let r=dataStart;r<=srange.e.r+1;r++){ if(clean(gv(src,r,1))==null) break; drugRows.push(r); }
+    if(!drugRows.length) throw new Error('No drugs found in the source library (column A of the DERS Print sheet).');
+
+    // load NEW template fresh with ExcelJS (preserves colors/formatting)
+    if(!destBuf) destBuf=await readAB(destFile);
+    const wb=new ExcelJS.Workbook(); await wb.xlsx.load(destBuf.slice(0));
+    const tgtName=els.caSheet.value||(wb.worksheets[0]&&wb.worksheets[0].name);
+    if(!wb.getWorksheet(tgtName)) throw new Error('Could not find sheet "'+tgtName+'" in the template.');
+
+    const caName=(els.caName.value||'').trim();
+    const kvoMode=(els.kvoMode.value||'').trim();
+    const kvoRate=(els.kvoRate.value||'').trim();
+    const kvoRateVal = kvoRate===''?null:num(kvoRate);
+    const dosingOn = els.dosingName && els.dosingName.checked;
+    const RM=START_ROW-1;
+
+    // Fill the selected Care Area first, then spill any overflow into the following Care Area sheet(s)
+    const order=wb.worksheets.map(w=>w.name);
+    const seq=order.slice(order.indexOf(tgtName));
+    function capacityOf(sheet){ let cap=0; for(let r=START_ROW;r<=sheet.rowCount;r++){ const v=sheet.getCell(r,1).value; if(typeof v==='number') cap++; else if(r>START_ROW) break; } return cap; }
+
+    let coerced=0,timeConv=0,written=0,di=0; const usedSheets=[];
+    for(const sName of seq){
+      if(di>=drugRows.length) break;
+      const sheet=wb.getWorksheet(sName);
+      let cap=capacityOf(sheet); if(cap===0) cap=drugRows.length-di;
+      // Row 4 ("Rate Mode" row) carries Care Area / KVO on each used sheet
+      if(caName) sheet.getCell(RM,CARE_COL).value=caName;
+      if(kvoMode) sheet.getCell(RM,KVO_MODE_COL).value=kvoMode;
+      if(kvoRateVal!==null) sheet.getCell(RM,KVO_RATE_COL).value=kvoRateVal;
+      let placed=0;
+      for(let k=0;k<cap && di<drugRows.length;k++,di++){
+        const sr=drugRows[di], nr=START_ROW+k;
+        if(caName) sheet.getCell(nr,CARE_COL).value=caName;
+        const cc={};
+        for(const nc in NMAP){ const raw=clean(gv(src,sr,NMAP[nc])); if(raw==null)continue;
+          let v=num(raw); if(typeof raw==='string'&&typeof v==='number')coerced++;
+          if(+nc===DILUENT_UNIT_COL && typeof v==='string') v=v.replace(/\s*\(s\)\s*$/i,'');  // "mL(s)" -> "mL"
+          if(+nc>=5&&+nc<=8) cc[+nc]=v;
+          sheet.getCell(nr,+nc).value=v; }
+        if(dosingOn){ const f=x=>(x==null?'':String(x)); const conc=`${f(cc[6])}${f(cc[5])}`, dil=`${f(cc[8])}${f(cc[7])}`; const dn=(conc&&dil)?`${conc}/${dil}`:(conc||dil); if(dn) sheet.getCell(nr,4).value=dn; }
+        for(const nc in TMAP){ const raw=clean(gv(src,sr,TMAP[nc])); if(raw==null)continue;
+          const m=Number(raw);
+          if(isFinite(m)){ const c=sheet.getCell(nr,+nc); c.value=m/1440; c.style={...c.style, numFmt:'h:mm:ss'}; timeConv++; }  /* own style — avoids ExcelJS shared-style format bleed */
+          else sheet.getCell(nr,+nc).value=String(raw); }
+        if(kvoMode) sheet.getCell(nr,KVO_MODE_COL).value=kvoMode;
+        if(kvoRateVal!==null) sheet.getCell(nr,KVO_RATE_COL).value=kvoRateVal;
+        placed++; written++;
+      }
+      usedSheets.push(`${sName} (${placed})`);
+    }
+    const overflow=drugRows.length-written;
+    if(overflow>0)
+      messages.push({t:'warn',tag:'overflow',m:`${overflow} of ${drugRows.length} drugs didn't fit — the template holds ${written} from "${tgtName}" onward. Use a template with more Care Areas, or split the library.`});
+
+    const buf=await wb.xlsx.writeBuffer();
+    lastBlob=new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+    lastName=destFile.name.replace(/\.(xlsx|xls|xlsm)$/i,'')+' - populated.xlsx';
+    const spread = usedSheets.length>1 ? ` across ${usedSheets.join(', ')}` : ` into "${tgtName}"`;
+    messages.unshift({t:'ok',tag:'done',m:`${written} drugs written${spread}${caName?` with Care Area "${caName}"`:''}, formatting preserved. ${coerced} values stored as numbers; ${timeConv} bolus times converted to hh:mm:ss.`});
+    showResult(written,messages,false);
+  }catch(err){
+    showResult(0,[{t:'bad',tag:'stopped',m:err.message||String(err)}],true);
+  }finally{ els.go.innerHTML='Convert library';els.go.disabled=false; }
+}
+
+function showResult(n,messages,err){
+  const r=els.result;r.className='result show';
+  const dl=err?'':`<a class="dl" id="dlBtn" download="${esc(lastName)}">⬇ &nbsp;Download populated 3870 file</a>`;
+  r.innerHTML=`<div class="card ${err?'err':''}"><div class="top"><div class="big">${err?'—':n}</div>
+    <div class="lab">${err?'Nothing was changed':'drugs converted'}</div><div class="ok">${dl}</div></div>
+    <div class="body">${messages.map(m=>`<div class="msg ${m.t==='ok'?'':m.t}"><span class="tag">${m.tag}</span>${esc(m.m)}</div>`).join('')}</div></div>`;
+  if(!err){ $('dlBtn').href=URL.createObjectURL(lastBlob); }
+  r.scrollIntoView({behavior:'smooth',block:'nearest'});
+}
+els.go.addEventListener('click',convert); refresh();
+</script>
+</body>
+</html>
