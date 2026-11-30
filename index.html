@@ -366,6 +366,12 @@ async function convert(){
     if(overflow>0)
       messages.push({t:'warn',tag:'overflow',m:`${overflow} of ${drugRows.length} drugs didn't fit — the template holds ${written} from "${tgtName}" onward. Use a template with more Care Areas, or split the library.`});
 
+    // ExcelJS can't round-trip the template's containsText/beginsWith conditional-formatting
+    // rules (it drops the operator/text attributes), which makes Excel show a "we found a problem
+    // with some content... recover" prompt on open. Strip CF before saving so the file opens clean.
+    // Only cosmetic dose-unit color highlighting is lost; all drug data is unaffected.
+    for(const ws of wb.worksheets){ try{ ws.removeConditionalFormatting(); }catch(e){} }
+
     const buf=await wb.xlsx.writeBuffer();
     lastBlob=new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
     lastName=destFile.name.replace(/\.(xlsx|xls|xlsm)$/i,'')+' - populated.xlsx';
