@@ -325,16 +325,36 @@ async function convert(){
     let qrCol=null; { const sh=wb.getWorksheet(tgtName); for(let r=1;r<=4&&!qrCol;r++){ for(let c=1;c<=60;c++){ if(qrText(sh.getCell(r,c)).toLowerCase().includes('quick recall')){ qrCol=c; break; } } } }
     const RM=START_ROW-1;
 
+    // Write one source drug (row sr) into (sheet,row nr). Shared by the main fill and the overflow append.
+    function writeDrug(sheet,nr,sr){
+      if(caName) sheet.getCell(nr,CARE_COL).value=caName;
+      const cc={};
+      for(const nc in NMAP){ const raw=clean(gv(src,sr,NMAP[nc])); if(raw==null)continue;
+        let v=num(raw); if(typeof raw==='string'&&typeof v==='number')coerced++;
+        if(+nc===DILUENT_UNIT_COL && typeof v==='string') v=v.replace(/\s*\(s\)\s*$/i,'');  // "mL(s)" -> "mL"
+        if(+nc>=5&&+nc<=8) cc[+nc]=v;
+        sheet.getCell(nr,+nc).value=v; }
+      if(dosingOn){ const f=x=>(x==null?'':String(x)); const conc=`${f(cc[6])}${f(cc[5])}`, dil=`${f(cc[8])}${f(cc[7])}`; const dn=(conc&&dil)?`${conc}/${dil}`:(conc||dil); if(dn) sheet.getCell(nr,4).value=dn; }
+      for(const nc in TMAP){ const raw=clean(gv(src,sr,TMAP[nc])); if(raw==null)continue;
+        const m=Number(raw);
+        if(isFinite(m)){ const c=sheet.getCell(nr,+nc); c.value=m/1440; c.style={...c.style, numFmt:'h:mm:ss'}; timeConv++; }  /* own style — avoids ExcelJS shared-style format bleed */
+        else sheet.getCell(nr,+nc).value=String(raw); }
+      if(kvoMode) sheet.getCell(nr,KVO_MODE_COL).value=kvoMode;
+      if(kvoRateVal!==null) sheet.getCell(nr,KVO_RATE_COL).value=kvoRateVal;
+      if(qrCol&&qrValue) sheet.getCell(nr,qrCol).value=qrValue;
+    }
+
     // Fill the selected Care Area first, then spill any overflow into the following Care Area sheet(s)
     const order=wb.worksheets.map(w=>w.name);
     const seq=order.slice(order.indexOf(tgtName));
     function capacityOf(sheet){ let cap=0; for(let r=START_ROW;r<=sheet.rowCount;r++){ const v=sheet.getCell(r,1).value; if(typeof v==='number') cap++; else if(r>START_ROW) break; } return cap; }
 
-    let coerced=0,timeConv=0,written=0,di=0; const usedSheets=[];
+    let coerced=0,timeConv=0,written=0,di=0; const usedSheets=[]; let lastSheet=null,lastCap=0;
     for(const sName of seq){
       if(di>=drugRows.length) break;
       const sheet=wb.getWorksheet(sName);
       let cap=capacityOf(sheet); if(cap===0) cap=drugRows.length-di;
+      lastSheet=sheet; lastCap=cap;
       // Row 4 ("Rate Mode" row) carries Care Area / KVO on each used sheet
       if(caName) sheet.getCell(RM,CARE_COL).value=caName;
       if(kvoMode) sheet.getCell(RM,KVO_MODE_COL).value=kvoMode;
@@ -342,29 +362,37 @@ async function convert(){
       if(qrCol&&qrValue) sheet.getCell(RM,qrCol).value=qrValue;
       let placed=0;
       for(let k=0;k<cap && di<drugRows.length;k++,di++){
-        const sr=drugRows[di], nr=START_ROW+k;
-        if(caName) sheet.getCell(nr,CARE_COL).value=caName;
-        const cc={};
-        for(const nc in NMAP){ const raw=clean(gv(src,sr,NMAP[nc])); if(raw==null)continue;
-          let v=num(raw); if(typeof raw==='string'&&typeof v==='number')coerced++;
-          if(+nc===DILUENT_UNIT_COL && typeof v==='string') v=v.replace(/\s*\(s\)\s*$/i,'');  // "mL(s)" -> "mL"
-          if(+nc>=5&&+nc<=8) cc[+nc]=v;
-          sheet.getCell(nr,+nc).value=v; }
-        if(dosingOn){ const f=x=>(x==null?'':String(x)); const conc=`${f(cc[6])}${f(cc[5])}`, dil=`${f(cc[8])}${f(cc[7])}`; const dn=(conc&&dil)?`${conc}/${dil}`:(conc||dil); if(dn) sheet.getCell(nr,4).value=dn; }
-        for(const nc in TMAP){ const raw=clean(gv(src,sr,TMAP[nc])); if(raw==null)continue;
-          const m=Number(raw);
-          if(isFinite(m)){ const c=sheet.getCell(nr,+nc); c.value=m/1440; c.style={...c.style, numFmt:'h:mm:ss'}; timeConv++; }  /* own style — avoids ExcelJS shared-style format bleed */
-          else sheet.getCell(nr,+nc).value=String(raw); }
-        if(kvoMode) sheet.getCell(nr,KVO_MODE_COL).value=kvoMode;
-        if(kvoRateVal!==null) sheet.getCell(nr,KVO_RATE_COL).value=kvoRateVal;
-        if(qrCol&&qrValue) sheet.getCell(nr,qrCol).value=qrValue;
+        writeDrug(sheet,START_ROW+k,drugRows[di]);
         placed++; written++;
       }
       usedSheets.push(`${sName} (${placed})`);
     }
-    const overflow=drugRows.length-written;
-    if(overflow>0)
-      messages.push({t:'warn',tag:'overflow',m:`${overflow} of ${drugRows.length} drugs didn't fit — the template holds ${written} from "${tgtName}" onward. Use a template with more Care Areas, or split the library.`});
+
+    // Overflow: instead of dropping the extra drugs, append them below the last used Care Area,
+    // highlighted red, so nothing is lost. (The pump accepts more than the printed per-area limit.)
+    let overflow=0;
+    if(di<drugRows.length && lastSheet){
+      const sheet=lastSheet;
+      const firstRow=START_ROW+lastCap;          // first row after the numbered drug area
+      // The footer note row is a merged cell (e.g. A55:N55); unmerge anything at/after firstRow so each
+      // overflow cell holds its own value instead of writing through to the merged master in column A.
+      for(const mRange of (sheet.model.merges||[]).slice()){ const mm=/^[A-Z]+(\d+):/.exec(mRange); if(mm && +mm[1]>=firstRow){ try{ sheet.unMergeCells(mRange); }catch(e){} } }
+      // Lift the template's footer note(s) (e.g. "50 ENTRIES IS THE LIMIT", "LF477, Rev 1.0") out of
+      // column A so the overflow drugs slot in above them; re-placed below afterwards.
+      const footer=[];
+      for(let r=firstRow;r<=sheet.rowCount+1;r++){ const v=sheet.getCell(r,1).value;
+        if(v!=null && typeof v!=='number'){ footer.push(v); sheet.getCell(r,1).value=null; }
+        else if(footer.length) break; }
+      const RED={type:'pattern',pattern:'solid',fgColor:{argb:'FFFFC7CE'}};
+      let onr=firstRow;
+      for(; di<drugRows.length; di++, onr++, overflow++, written++){
+        sheet.getCell(onr,1).value=onr-START_ROW+1;   // continue the row numbering (51, 52, ...)
+        writeDrug(sheet,onr,drugRows[di]);
+        for(let c=1;c<=48;c++){ const cell=sheet.getCell(onr,c); cell.style={...cell.style, fill:RED}; }  // flag the over-limit rows red
+      }
+      footer.forEach((val,i)=>{ sheet.getCell(onr+i,1).value=val; });
+      messages.push({t:'warn',tag:'overflow',m:`${overflow} drug(s) went past the ${lastCap}-row limit of "${lastSheet.name}" and were added below it, highlighted red. The pump accepts more than the printed limit — review the red rows before use.`});
+    }
 
     // ExcelJS can't round-trip the template's containsText/beginsWith conditional-formatting
     // rules (it drops the operator/text attributes), which makes Excel show a "we found a problem
