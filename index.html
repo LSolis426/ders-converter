@@ -251,7 +251,7 @@ const $=id=>document.getElementById(id);
 const els={inSrc:$('inSrc'),inDest:$('inDest'),slotSrc:$('slotSrc'),slotDest:$('slotDest'),phSrc:$('phSrc'),phDest:$('phDest'),
   go:$('goBtn'),note:$('actNote'),result:$('result'),mapRows:$('mapRows'),caName:$('caName'),caSheet:$('caSheet'),kvoMode:$('kvoMode'),kvoRate:$('kvoRate'),dosingName:$('dosingName'),quickRecall:$('quickRecall')};
 const FILEICON='<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#0f5a52" stroke-width="1.7"><path d="M14 3v5h5M7 3h8l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z" stroke-linejoin="round"/></svg>';
-let srcFile=null,destFile=null,destBuf=null,lastBlob=null,lastName="";
+let srcFile=null,destFile=null,destBuf=null,lastBlob=null,lastName="",lastLogBlob=null,lastLogName="";
 
 els.mapRows.innerHTML=MAP_DISPLAY.map((p,i)=>`<div class="mrow${i===0?' head':''}"><span class="from">${esc(p[0])}</span><span class="mid">${i===0?'':'→'}</span><span class="to">${esc(p[1])}</span></div>`).join('');
 function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
@@ -288,6 +288,57 @@ const A=(r,c)=>XLSX.utils.encode_cell({r:r-1,c:c-1});
 function gv(ws,r,c){const cell=ws[A(r,c)];return cell?cell.v:undefined;}
 function clean(v){if(v===undefined||v===null)return null;if(typeof v==='string'&&v.trim()==='')return null;return v;}
 function num(v){if(typeof v!=='string')return v;const s=v.trim();if(s==='')return v;return isFinite(Number(s))?Number(s):v;}
+
+/* --- self-check: re-read the written output file and compare every populated source field to it --- */
+const FIELD_LABELS={3:'Drug Name',5:'Conc Unit',6:'Conc Amount',7:'Diluent Unit',8:'Diluent Amount',9:'Primary Dose Unit',10:'Initial Dose Value',11:'Upper Hard Limit',12:'Lower Hard Limit',13:'Upper Soft Limit',14:'Lower Soft Limit',20:'Bolus Dose Unit',21:'Bolus Initial Value',22:'Bolus Upper Hard',23:'Bolus Lower Hard',24:'Bolus Upper Soft',25:'Bolus Lower Soft',26:'Bolus Time Initial',27:'Bolus Time Upper Hard',28:'Bolus Time Lower Hard',29:'Bolus Time Upper Soft',30:'Bolus Time Lower Soft',42:'Weight Upper Hard',43:'Weight Lower Hard',44:'Weight Upper Soft',45:'Weight Lower Soft'};
+function valuesMatch(expected,actual){
+  if(expected==null) return actual==null||actual==='';
+  if(typeof expected==='number'&&typeof actual==='number') return Math.abs(expected-actual)<=Math.max(1e-6,Math.abs(expected)*1e-9);
+  const en=Number(expected),an=Number(actual);
+  if(isFinite(en)&&isFinite(an)&&String(expected).trim()!==''&&String(actual).trim()!=='') return Math.abs(en-an)<=Math.max(1e-6,Math.abs(en)*1e-9);
+  return String(expected)===String(actual);
+}
+function selfCheck(src,outWB,placements){
+  const rows=[]; let checked=0,bad=0;
+  for(const p of placements){
+    const out=outWB.Sheets[p.sheetName]; if(!out) continue;
+    const drug=String(gv(src,p.sr,1)==null?'':gv(src,p.sr,1)).trim();
+    for(const nc in NMAP){ const raw=clean(gv(src,p.sr,NMAP[nc])); if(raw==null) continue;
+      let expected=num(raw); if(+nc===DILUENT_UNIT_COL&&typeof expected==='string') expected=expected.replace(/\s*\(s\)\s*$/i,'');
+      const actual=gv(out,p.row,+nc); const ok=valuesMatch(expected,actual); checked++; if(!ok)bad++;
+      rows.push({sheet:p.sheetName,row:p.row,drug,field:FIELD_LABELS[nc]||('col'+nc),exp:expected,act:actual,ok,overflow:p.overflow}); }
+    for(const nc in TMAP){ const raw=clean(gv(src,p.sr,TMAP[nc])); if(raw==null) continue;
+      const m=Number(raw); const actual=gv(out,p.row,+nc); let ok,exp,act;
+      if(isFinite(m)){ const expSerial=m/1440; ok=(typeof actual==='number'&&Math.abs(actual-expSerial)<=1e-6); exp=raw+' min'; act=(typeof actual==='number'?(Math.round(actual*1440*1000)/1000+' min'):actual); }
+      else { ok=(String(actual)===String(raw)); exp=String(raw); act=actual; }
+      checked++; if(!ok)bad++;
+      rows.push({sheet:p.sheetName,row:p.row,drug,field:FIELD_LABELS[nc]||('col'+nc),exp,act,ok,overflow:p.overflow}); }
+  }
+  return {checked,bad,rows};
+}
+function buildLog(check,meta){
+  const f=v=>v==null?'(blank)':String(v); const L=[];
+  L.push('DERS 3860 -> 3870 Converter — Conversion Self-Check Log');
+  L.push('Generated:      '+meta.when);
+  L.push('Source library: '+meta.srcName);
+  L.push('Template:       '+meta.tplName);
+  L.push('Output file:    '+meta.outName);
+  L.push(''); L.push('SUMMARY');
+  L.push('  Drugs converted ............. '+meta.written);
+  L.push('  Section headers skipped ..... '+meta.skipped.length+(meta.skipped.length?'  ('+meta.skipped.join(', ')+')':''));
+  L.push('  Overflow rows (>limit, red) . '+meta.overflow);
+  L.push('  Source fields checked ....... '+check.checked);
+  L.push('  Mismatches .................. '+check.bad);
+  L.push('  RESULT ...................... '+(check.bad===0?'PASS — every converted value matches the source file':'FAIL — '+check.bad+' mismatch(es); see below'));
+  L.push(''); L.push('  (Care Area, Dosing Name, KVO Mode/Rate and Quick Recall are operator-entered');
+  L.push('   settings, not source data, so they are not part of this check.)'); L.push('');
+  if(check.bad>0){ L.push('MISMATCHES'); check.rows.filter(r=>!r.ok).forEach(r=>L.push('  [FAIL] '+r.sheet+' row '+r.row+' | '+r.drug+' | '+r.field+' : source='+f(r.exp)+'  output='+f(r.act))); L.push(''); }
+  L.push('FULL DETAIL — every populated source field, re-read from the output file and compared');
+  L.push('  STATUS | SHEET | ROW | DRUG | FIELD | SOURCE -> OUTPUT');
+  check.rows.forEach(r=>L.push('  '+(r.ok?'OK  ':'FAIL')+' | '+r.sheet+' | '+r.row+' | '+r.drug+(r.overflow?' (overflow)':'')+' | '+r.field+' | '+f(r.exp)+' -> '+f(r.act)));
+  L.push(''); L.push('End of log. '+check.checked+' field(s) checked, '+check.bad+' mismatch(es).');
+  return L.join('\r\n');
+}
 
 async function convert(){
   els.go.disabled=true;els.go.innerHTML='<span class="spin">↻</span>&nbsp; Converting…';
@@ -355,7 +406,7 @@ async function convert(){
     const seq=order.slice(order.indexOf(tgtName));
     function capacityOf(sheet){ let cap=0; for(let r=START_ROW;r<=sheet.rowCount;r++){ const v=sheet.getCell(r,1).value; if(typeof v==='number') cap++; else if(r>START_ROW) break; } return cap; }
 
-    let coerced=0,timeConv=0,written=0,di=0; const usedSheets=[]; let lastSheet=null,lastCap=0;
+    let coerced=0,timeConv=0,written=0,di=0; const usedSheets=[], placements=[]; let lastSheet=null,lastCap=0;
     for(const sName of seq){
       if(di>=drugRows.length) break;
       const sheet=wb.getWorksheet(sName);
@@ -369,6 +420,7 @@ async function convert(){
       let placed=0;
       for(let k=0;k<cap && di<drugRows.length;k++,di++){
         writeDrug(sheet,START_ROW+k,drugRows[di]);
+        placements.push({sheetName:sName, row:START_ROW+k, sr:drugRows[di], overflow:false});
         placed++; written++;
       }
       usedSheets.push(`${sName} (${placed})`);
@@ -408,6 +460,7 @@ async function convert(){
         for(let c=1;c<=48;c++){ sheet.getCell(onr,c).style=JSON.parse(JSON.stringify(isLast?closingStyle[c]:interiorStyle[c])); }
         sheet.getCell(onr,1).value=onr-START_ROW+1;   // continue the row numbering (51, 52, ...)
         writeDrug(sheet,onr,drugRows[di]);
+        placements.push({sheetName:sheet.name, row:onr, sr:drugRows[di], overflow:true});
         for(let c=1;c<=48;c++){ const cell=sheet.getCell(onr,c); cell.style={...cell.style, fill:RED}; }  // flag the over-limit rows red
         sheet.getRow(onr).height=14.5;   // match the normal drug rows' height (not the banner/footer rows they replaced)
       }
@@ -431,6 +484,17 @@ async function convert(){
     const buf=await wb.xlsx.writeBuffer();
     lastBlob=new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
     lastName=destFile.name.replace(/\.(xlsx|xls|xlsm)$/i,'')+' - populated.xlsx';
+
+    // Self-check: re-read the output file we just wrote and compare every populated source field to it.
+    let check={checked:0,bad:0,rows:[]};
+    try{
+      const outWB=XLSX.read(new Uint8Array(buf),{type:'array'});
+      check=selfCheck(src,outWB,placements);
+      const logText=buildLog(check,{when:new Date().toLocaleString(), srcName:srcFile.name, tplName:destFile.name, outName:lastName, written, skipped:skippedHeaders, overflow});
+      lastLogBlob=new Blob([logText],{type:'text/plain'}); lastLogName=destFile.name.replace(/\.(xlsx|xls|xlsm)$/i,'')+' - conversion self-check log.txt';
+      messages.push({t: check.bad===0?'ok':'bad', tag:'self-check', m:`Self-check re-read the output and compared ${check.checked} field(s) against the source — ${check.bad===0?'all match (PASS).':check.bad+' mismatch(es) found (FAIL).'} Download the self-check log for the full record.`});
+    }catch(e){ lastLogBlob=null; lastLogName=''; messages.push({t:'warn',tag:'self-check',m:'Self-check could not run: '+((e&&e.message)||e)}); }
+
     const spread = usedSheets.length>1 ? ` across ${usedSheets.join(', ')}` : ` into "${tgtName}"`;
     messages.unshift({t:'ok',tag:'done',m:`${written} drugs written${spread}${caName?` with Care Area "${caName}"`:''}, formatting preserved. ${coerced} values stored as numbers; ${timeConv} bolus times converted to hh:mm:ss.`});
     showResult(written,messages,false);
@@ -442,10 +506,11 @@ async function convert(){
 function showResult(n,messages,err){
   const r=els.result;r.className='result show';
   const dl=err?'':`<a class="dl" id="dlBtn" download="${esc(lastName)}">⬇ &nbsp;Download populated 3870 file</a>`;
+  const dlLog=(err||!lastLogBlob)?'':`<a class="dl" id="dlLogBtn" download="${esc(lastLogName)}" style="margin-left:10px">⬇ &nbsp;Self-check log</a>`;
   r.innerHTML=`<div class="card ${err?'err':''}"><div class="top"><div class="big">${err?'—':n}</div>
-    <div class="lab">${err?'Nothing was changed':'drugs converted'}</div><div class="ok">${dl}</div></div>
+    <div class="lab">${err?'Nothing was changed':'drugs converted'}</div><div class="ok">${dl}${dlLog}</div></div>
     <div class="body">${messages.map(m=>`<div class="msg ${m.t==='ok'?'':m.t}"><span class="tag">${m.tag}</span>${esc(m.m)}</div>`).join('')}</div></div>`;
-  if(!err){ $('dlBtn').href=URL.createObjectURL(lastBlob); }
+  if(!err){ $('dlBtn').href=URL.createObjectURL(lastBlob); if(lastLogBlob) $('dlLogBtn').href=URL.createObjectURL(lastLogBlob); }
   r.scrollIntoView({behavior:'smooth',block:'nearest'});
 }
 els.go.addEventListener('click',convert); refresh();
