@@ -374,6 +374,12 @@ async function convert(){
     if(di<drugRows.length && lastSheet){
       const sheet=lastSheet;
       const firstRow=START_ROW+lastCap;          // first row after the numbered drug area
+      const lastNumRow=firstRow-1;               // last pre-numbered drug row (carries the table's closing border)
+      const modelRow=START_ROW+(lastCap>1?1:0);  // an interior drug row to copy formatting from
+      // Snapshot per-column cell styles so overflow rows match the other lines' borders/formatting.
+      const styleCopy=cell=>JSON.parse(JSON.stringify(cell.style||{}));
+      const interiorStyle=[],closingStyle=[];
+      for(let c=1;c<=48;c++){ interiorStyle[c]=styleCopy(sheet.getCell(modelRow,c)); closingStyle[c]=styleCopy(sheet.getCell(lastNumRow,c)); }
       // The footer note row is a merged cell (e.g. A55:N55); unmerge anything at/after firstRow so each
       // overflow cell holds its own value instead of writing through to the merged master in column A.
       for(const mRange of (sheet.model.merges||[]).slice()){ const mm=/^[A-Z]+(\d+):/.exec(mRange); if(mm && +mm[1]>=firstRow){ try{ sheet.unMergeCells(mRange); }catch(e){} } }
@@ -384,12 +390,18 @@ async function convert(){
         if(v!=null && typeof v!=='number'){ footer.push(v); sheet.getCell(r,1).value=null; }
         else if(footer.length) break; }
       const RED={type:'pattern',pattern:'solid',fgColor:{argb:'FFFFC7CE'}};
+      const total=drugRows.length;
       let onr=firstRow;
-      for(; di<drugRows.length; di++, onr++, overflow++, written++){
+      for(; di<total; di++, onr++, overflow++, written++){
+        const isLast=di===total-1;
+        // match the other lines' formatting (borders/number formats); the final row carries the closing border
+        for(let c=1;c<=48;c++){ sheet.getCell(onr,c).style=JSON.parse(JSON.stringify(isLast?closingStyle[c]:interiorStyle[c])); }
         sheet.getCell(onr,1).value=onr-START_ROW+1;   // continue the row numbering (51, 52, ...)
         writeDrug(sheet,onr,drugRows[di]);
         for(let c=1;c<=48;c++){ const cell=sheet.getCell(onr,c); cell.style={...cell.style, fill:RED}; }  // flag the over-limit rows red
       }
+      // The old last numbered row is no longer the bottom of the list — give it the interior bottom border.
+      for(let c=1;c<=48;c++){ const cell=sheet.getCell(lastNumRow,c); const ib=(interiorStyle[c].border&&interiorStyle[c].border.bottom)||undefined; cell.border={...(cell.border||{}), bottom:ib}; }
       footer.forEach((val,i)=>{ sheet.getCell(onr+i,1).value=val; });
       messages.push({t:'warn',tag:'overflow',m:`${overflow} drug(s) went past the ${lastCap}-row limit of "${lastSheet.name}" and were added below it, highlighted red. The pump accepts more than the printed limit — review the red rows before use.`});
     }
