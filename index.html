@@ -388,7 +388,7 @@ async function convert(){
       for(const mRange of (sheet.model.merges||[]).slice()){ const m=/^([A-Z]+)(\d+):([A-Z]+)(\d+)$/.exec(mRange); if(m && +m[2]>=firstRow) mergeByRow[+m[2]]=[colToNum(m[1]),colToNum(m[3])]; }
       const footerRows=[];
       for(let r=firstRow;r<=sheet.rowCount+1;r++){ const v=sheet.getCell(r,1).value;
-        if(v!=null && typeof v!=='number'){ const cells=[]; for(let c=1;c<=48;c++){ const cell=sheet.getCell(r,c); cells.push({value:cell.value, style:styleCopy(cell)}); } footerRows.push({srcRow:r, cells, mergeCols:mergeByRow[r]||null}); }
+        if(v!=null && typeof v!=='number'){ const cells=[]; for(let c=1;c<=48;c++){ const cell=sheet.getCell(r,c); cells.push({value:cell.value, style:styleCopy(cell)}); } footerRows.push({srcRow:r, cells, mergeCols:mergeByRow[r]||null, height:sheet.getRow(r).height}); }
         else if(footerRows.length) break; }
       // Unmerge the footer-area merges and clear the footer source rows so overflow drugs can occupy them.
       for(const mRange of (sheet.model.merges||[]).slice()){ const mm=/^[A-Z]+(\d+):/.exec(mRange); if(mm && +mm[1]>=firstRow){ try{ sheet.unMergeCells(mRange); }catch(e){} } }
@@ -403,12 +403,14 @@ async function convert(){
         sheet.getCell(onr,1).value=onr-START_ROW+1;   // continue the row numbering (51, 52, ...)
         writeDrug(sheet,onr,drugRows[di]);
         for(let c=1;c<=48;c++){ const cell=sheet.getCell(onr,c); cell.style={...cell.style, fill:RED}; }  // flag the over-limit rows red
+        sheet.getRow(onr).height=14.5;   // match the normal drug rows' height (not the banner/footer rows they replaced)
       }
       // The old last numbered row is no longer the bottom of the list — give it the interior bottom border.
       for(let c=1;c<=48;c++){ const cell=sheet.getCell(lastNumRow,c); const ib=(interiorStyle[c].border&&interiorStyle[c].border.bottom)||undefined; cell.border={...(cell.border||{}), bottom:ib}; }
       // Move the captured footer banner row(s) down below the overflow, keeping their formatting and merges.
       for(const fr of footerRows){ const newRow=fr.srcRow+overflow;
         fr.cells.forEach((cc,i)=>{ const cell=sheet.getCell(newRow,i+1); cell.value=cc.value; cell.style=JSON.parse(JSON.stringify(cc.style)); });
+        if(fr.height!=null) sheet.getRow(newRow).height=fr.height;   // carry the banner's own row height down with it
         if(fr.mergeCols){ try{ sheet.mergeCells(newRow,fr.mergeCols[0],newRow,fr.mergeCols[1]); }catch(e){} }
       }
       messages.push({t:'warn',tag:'overflow',m:`${overflow} drug(s) went past the ${lastCap}-row limit of "${lastSheet.name}" and were added below it, highlighted red. The pump accepts more than the printed limit — review the red rows before use.`});
