@@ -380,15 +380,19 @@ async function convert(){
       const styleCopy=cell=>JSON.parse(JSON.stringify(cell.style||{}));
       const interiorStyle=[],closingStyle=[];
       for(let c=1;c<=48;c++){ interiorStyle[c]=styleCopy(sheet.getCell(modelRow,c)); closingStyle[c]=styleCopy(sheet.getCell(lastNumRow,c)); }
-      // The footer note row is a merged cell (e.g. A55:N55); unmerge anything at/after firstRow so each
-      // overflow cell holds its own value instead of writing through to the merged master in column A.
-      for(const mRange of (sheet.model.merges||[]).slice()){ const mm=/^[A-Z]+(\d+):/.exec(mRange); if(mm && +mm[1]>=firstRow){ try{ sheet.unMergeCells(mRange); }catch(e){} } }
-      // Lift the template's footer note(s) (e.g. "50 ENTRIES IS THE LIMIT", "LF477, Rev 1.0") out of
-      // column A so the overflow drugs slot in above them; re-placed below afterwards.
-      const footer=[];
+      // Capture the footer banner row(s) (the "50 ENTRIES IS THE LIMIT" banner + "LF477, Rev 1.0") with
+      // their full formatting and merge span, so they move down below the overflow INTACT — the banner is
+      // a merged, bold yellow cell, so only re-placing its text would strip its formatting.
+      const colToNum=s=>{ let n=0; for(let i=0;i<s.length;i++) n=n*26+(s.charCodeAt(i)-64); return n; };
+      const mergeByRow={};
+      for(const mRange of (sheet.model.merges||[]).slice()){ const m=/^([A-Z]+)(\d+):([A-Z]+)(\d+)$/.exec(mRange); if(m && +m[2]>=firstRow) mergeByRow[+m[2]]=[colToNum(m[1]),colToNum(m[3])]; }
+      const footerRows=[];
       for(let r=firstRow;r<=sheet.rowCount+1;r++){ const v=sheet.getCell(r,1).value;
-        if(v!=null && typeof v!=='number'){ footer.push(v); sheet.getCell(r,1).value=null; }
-        else if(footer.length) break; }
+        if(v!=null && typeof v!=='number'){ const cells=[]; for(let c=1;c<=48;c++){ const cell=sheet.getCell(r,c); cells.push({value:cell.value, style:styleCopy(cell)}); } footerRows.push({srcRow:r, cells, mergeCols:mergeByRow[r]||null}); }
+        else if(footerRows.length) break; }
+      // Unmerge the footer-area merges and clear the footer source rows so overflow drugs can occupy them.
+      for(const mRange of (sheet.model.merges||[]).slice()){ const mm=/^[A-Z]+(\d+):/.exec(mRange); if(mm && +mm[1]>=firstRow){ try{ sheet.unMergeCells(mRange); }catch(e){} } }
+      for(const fr of footerRows){ for(let c=1;c<=48;c++){ sheet.getCell(fr.srcRow,c).value=null; } }
       const RED={type:'pattern',pattern:'solid',fgColor:{argb:'FFFFC7CE'}};
       const total=drugRows.length;
       let onr=firstRow;
@@ -402,7 +406,11 @@ async function convert(){
       }
       // The old last numbered row is no longer the bottom of the list — give it the interior bottom border.
       for(let c=1;c<=48;c++){ const cell=sheet.getCell(lastNumRow,c); const ib=(interiorStyle[c].border&&interiorStyle[c].border.bottom)||undefined; cell.border={...(cell.border||{}), bottom:ib}; }
-      footer.forEach((val,i)=>{ sheet.getCell(onr+i,1).value=val; });
+      // Move the captured footer banner row(s) down below the overflow, keeping their formatting and merges.
+      for(const fr of footerRows){ const newRow=fr.srcRow+overflow;
+        fr.cells.forEach((cc,i)=>{ const cell=sheet.getCell(newRow,i+1); cell.value=cc.value; cell.style=JSON.parse(JSON.stringify(cc.style)); });
+        if(fr.mergeCols){ try{ sheet.mergeCells(newRow,fr.mergeCols[0],newRow,fr.mergeCols[1]); }catch(e){} }
+      }
       messages.push({t:'warn',tag:'overflow',m:`${overflow} drug(s) went past the ${lastCap}-row limit of "${lastSheet.name}" and were added below it, highlighted red. The pump accepts more than the printed limit — review the red rows before use.`});
     }
 
