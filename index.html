@@ -305,9 +305,15 @@ async function convert(){
     let dataStart=SRC_HEADER_ROW+1;
     for(let r=2;r<=srange.e.r+1;r++){ const v=gv(src,r,1); if(v==null)continue;
       const s=String(v).trim().toLowerCase(); if(s===''||HEADER_WORDS.has(s))continue; dataStart=r; break; }
-    const drugRows=[];
-    for(let r=dataStart;r<=srange.e.r+1;r++){ if(clean(gv(src,r,1))==null) break; drugRows.push(r); }
+    // A real drug has data beyond its name; section-header/divider rows (e.g. "NEONATAL", "PEDIATRICS")
+    // carry only the column-A label. Skip those so they aren't converted into the 3870 template as drugs.
+    const hasDrugData=r=>{ for(const nc in NMAP){ if(+nc===3) continue; if(clean(gv(src,r,NMAP[nc]))!=null) return true; } for(const nc in TMAP){ if(clean(gv(src,r,TMAP[nc]))!=null) return true; } return false; };
+    const drugRows=[], skippedHeaders=[];
+    for(let r=dataStart;r<=srange.e.r+1;r++){ if(clean(gv(src,r,1))==null) break;
+      if(!hasDrugData(r)){ skippedHeaders.push(String(gv(src,r,1)).trim()); continue; }   // section header, not a drug
+      drugRows.push(r); }
     if(!drugRows.length) throw new Error('No drugs found in the source library (column A of the DERS Print sheet).');
+    if(skippedHeaders.length) messages.push({t:'note',tag:'skipped',m:`Skipped ${skippedHeaders.length} section header row(s) (not drugs): ${skippedHeaders.join(', ')}.`});
 
     // load NEW template fresh with ExcelJS (preserves colors/formatting)
     if(!destBuf) destBuf=await readAB(destFile);
