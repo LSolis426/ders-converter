@@ -391,8 +391,10 @@ async function convert(){
     // A real drug has data beyond its name; section-header/divider rows (e.g. "NEONATAL", "PEDIATRICS")
     // carry only the column-A label. Skip those so they aren't converted into the 3870 template as drugs.
     const hasDrugData=r=>{ for(const nc in NMAP){ if(+nc===3) continue; if(clean(gv(src,r,NMAP[nc]))!=null) return true; } for(const nc in TMAP){ if(clean(gv(src,r,TMAP[nc]))!=null) return true; } return false; };
+    // Read to the end of the sheet, skipping blank rows AND header/divider rows, so drugs that come after a
+    // blank-row section break or a "PEDIATRICS"/"NEONATAL" header are still converted (don't stop at the gap).
     const drugRows=[], skippedHeaders=[];
-    for(let r=dataStart;r<=srange.e.r+1;r++){ if(clean(gv(src,r,1))==null) break;
+    for(let r=dataStart;r<=srange.e.r+1;r++){ if(clean(gv(src,r,1))==null) continue;   // blank row (a section gap, not the end) — skip, don't stop
       if(!hasDrugData(r)){ skippedHeaders.push(String(gv(src,r,1)).trim()); continue; }   // section header, not a drug
       drugRows.push(r); }
     if(!drugRows.length) throw new Error('No drugs found in the source library (column A of the DERS Print sheet).');
