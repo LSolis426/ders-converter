@@ -166,6 +166,32 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 </style>
 </head>
 <body>
+<!-- Access gate — client-side deterrent for an internal tool. The password itself is NOT stored here;
+     only its SHA-256 hash is, so it can't be read from the page source. Note: because the check runs in
+     the browser, this deters casual access but is not a hard server-side lock. -->
+<div id="pwGate" style="position:fixed;inset:0;z-index:99999;background:#0f3e3a;display:flex;align-items:center;justify-content:center;font-family:'Spline Sans',system-ui,sans-serif">
+  <div style="background:#fff;border-radius:16px;padding:32px 30px;max-width:360px;width:90%;box-shadow:0 20px 60px rgba(0,0,0,.35);text-align:center">
+    <div style="font-family:'Fraunces',serif;font-size:20px;font-weight:600;color:#0f3e3a;margin-bottom:6px">MRidium DERS Library</div>
+    <div style="font-size:14px;color:#55706c;margin-bottom:18px">Enter the password to continue</div>
+    <input id="pwInput" type="password" autocomplete="off" placeholder="Password" style="width:100%;box-sizing:border-box;padding:11px 13px;font-size:15px;border:1.5px solid #cfe0dd;border-radius:9px;outline:none;margin-bottom:10px" />
+    <button id="pwBtn" style="width:100%;padding:11px;font-size:15px;font-weight:600;color:#fff;background:#0f5a52;border:none;border-radius:9px;cursor:pointer">Enter</button>
+    <div id="pwErr" style="min-height:18px;margin-top:9px;font-size:13px;color:#c0392b"></div>
+  </div>
+</div>
+<script>
+(function(){
+  var HASH="77fc2a637d0e6a4cc575900cc1a5ec7a30881839eb9ca18b21365973fe7f031e";
+  var gate=document.getElementById('pwGate'), inp=document.getElementById('pwInput'), err=document.getElementById('pwErr');
+  function unlock(){ if(gate&&gate.parentNode) gate.parentNode.removeChild(gate); document.documentElement.style.overflow=''; }
+  try{ if(sessionStorage.getItem('irad_access')==='1'){ unlock(); return; } }catch(e){}
+  document.documentElement.style.overflow='hidden';
+  async function sha(s){ var d=await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)); return Array.from(new Uint8Array(d)).map(function(b){return b.toString(16).padStart(2,'0');}).join(''); }
+  async function check(){ try{ var h=await sha(inp.value); if(h===HASH){ try{sessionStorage.setItem('irad_access','1');}catch(e){} unlock(); } else { err.textContent='Incorrect password.'; inp.select(); } }catch(e){ err.textContent='Could not verify (needs a secure https connection).'; } }
+  document.getElementById('pwBtn').addEventListener('click',check);
+  inp.addEventListener('keydown',function(e){ if(e.key==='Enter'){ e.preventDefault(); check(); } });
+  inp.focus();
+})();
+</script>
 <div class="wrap">
   <header>
     <div class="title">
