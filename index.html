@@ -366,12 +366,18 @@ function buildLog(check,meta){
   return L.join('\r\n');
 }
 
+/* --- request log: a simple JSON log of each conversion, kept in this browser, exportable as a file --- */
+async function sha256Buf(buf){ try{ const d=await crypto.subtle.digest('SHA-256', buf); return Array.from(new Uint8Array(d)).map(b=>b.toString(16).padStart(2,'0')).join(''); }catch(e){ return null; } }
+function logRequest(entry){ try{ const k='dersRequestLog'; const arr=JSON.parse(localStorage.getItem(k)||'[]'); arr.push(entry); localStorage.setItem(k,JSON.stringify(arr)); return arr.length; }catch(e){ return 0; } }
+function requestLog(){ try{ const s=localStorage.getItem('dersRequestLog')||'[]'; return {blob:new Blob([JSON.stringify(JSON.parse(s),null,2)],{type:'application/json'}), count:JSON.parse(s).length}; }catch(e){ return {blob:new Blob(['[]'],{type:'application/json'}), count:0}; } }
+
 async function convert(){
   els.go.disabled=true;els.go.innerHTML='<span class="spin">↻</span>&nbsp; Converting…';
   const messages=[];
   try{
     // read OLD file with SheetJS (handles the large workbook well; we only need values)
-    const srcWB=XLSX.read(new Uint8Array(await readAB(srcFile)),{type:'array',cellNF:true});
+    const srcBytes=await readAB(srcFile);
+    const srcWB=XLSX.read(new Uint8Array(srcBytes),{type:'array',cellNF:true});
     const srcName=(srcWB.SheetNames.find(n=>['ders print','ders print sheet'].includes(String(n).trim().toLowerCase()))||srcWB.SheetNames[0]);
     if(!/^ders print( sheet)?$/i.test(String(srcName).trim())) messages.push({t:'warn',tag:'note',m:`No "DERS Print" sheet found; read "${srcName}" instead — check the result.`});
     const src=srcWB.Sheets[srcName];
@@ -521,6 +527,19 @@ async function convert(){
       messages.push({t: check.bad===0?'ok':'bad', tag:'self-check', m:`Self-check re-read the output and compared ${check.checked} field(s) against the source — ${check.bad===0?'all match (PASS).':check.bad+' mismatch(es) found (FAIL).'} Download the self-check log for the full record.`});
     }catch(e){ lastLogBlob=null; lastLogName=''; messages.push({t:'warn',tag:'self-check',m:'Self-check could not run: '+((e&&e.message)||e)}); }
 
+    // Append this conversion to the request log (a JSON array kept in this browser, exportable below).
+    try{
+      const inputHash=await sha256Buf(srcBytes);
+      const n=logRequest({
+        timestamp:new Date().toISOString(),
+        input:{ file:srcFile.name, sizeBytes:srcFile.size, sha256:inputHash, drugsRead:drugRows.length, sectionHeadersSkipped:skippedHeaders },
+        output:{ file:lastName, sheets:usedSheets, drugsWritten:written, overflowRows:overflow },
+        verification:{ fieldsChecked:check.checked, mismatches:check.bad, mismatchDetail:check.rows.filter(r=>!r.ok).map(r=>({sheet:r.sheet,row:r.row,drug:r.drug,field:r.field,source:r.exp,output:r.act})) },
+        success: check.bad===0
+      });
+      messages.push({t:'note',tag:'request log',m:`Recorded in the request log — ${n} conversion(s) logged in this browser. Download the full log as JSON below.`});
+    }catch(e){}
+
     const spread = usedSheets.length>1 ? ` across ${usedSheets.join(', ')}` : ` into "${tgtName}"`;
     messages.unshift({t:'ok',tag:'done',m:`${written} drugs written${spread}${caName?` with Care Area "${caName}"`:''}, formatting preserved. ${coerced} values stored as numbers; ${timeConv} bolus times converted to hh:mm:ss.`});
     showResult(written,messages,false);
@@ -533,10 +552,12 @@ function showResult(n,messages,err){
   const r=els.result;r.className='result show';
   const dl=err?'':`<a class="dl" id="dlBtn" download="${esc(lastName)}">⬇ &nbsp;Download populated 3870 file</a>`;
   const dlLog=(err||!lastLogBlob)?'':`<a class="dl" id="dlLogBtn" download="${esc(lastLogName)}" style="margin-left:10px">⬇ &nbsp;Self-check log</a>`;
+  const rq=err?{count:0,blob:null}:requestLog();
+  const dlReq=(err||rq.count===0)?'':`<a class="dl" id="dlReqBtn" download="ders-request-log.json" style="margin-left:10px">⬇ &nbsp;Request log (${rq.count})</a>`;
   r.innerHTML=`<div class="card ${err?'err':''}"><div class="top"><div class="big">${err?'—':n}</div>
-    <div class="lab">${err?'Nothing was changed':'drugs converted'}</div><div class="ok">${dl}${dlLog}</div></div>
+    <div class="lab">${err?'Nothing was changed':'drugs converted'}</div><div class="ok">${dl}${dlLog}${dlReq}</div></div>
     <div class="body">${messages.map(m=>`<div class="msg ${m.t==='ok'?'':m.t}"><span class="tag">${m.tag}</span>${esc(m.m)}</div>`).join('')}</div></div>`;
-  if(!err){ $('dlBtn').href=URL.createObjectURL(lastBlob); if(lastLogBlob) $('dlLogBtn').href=URL.createObjectURL(lastLogBlob); }
+  if(!err){ $('dlBtn').href=URL.createObjectURL(lastBlob); if(lastLogBlob) $('dlLogBtn').href=URL.createObjectURL(lastLogBlob); if(rq.blob&&$('dlReqBtn')) $('dlReqBtn').href=URL.createObjectURL(rq.blob); }
   r.scrollIntoView({behavior:'smooth',block:'nearest'});
 }
 els.go.addEventListener('click',convert); refresh();
